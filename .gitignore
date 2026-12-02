@@ -2,3 +2,6 @@
 .venv/
 # repositório git local próprio (conversas do grupo, rascunhos, exploração): não vai para o GitHub
 workspace/
+
+# Logs da compilação local do relatório
+/relatorio/*.log

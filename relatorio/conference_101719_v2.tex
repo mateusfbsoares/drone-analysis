@@ -1,0 +1,253 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,graphicx,booktabs}
+\usepackage[hidelinks]{hyperref}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{6pt plus 2pt minus 2pt}
+\newcommand{\U}{\mathrm{m}/\mathrm{s}^{2}}
+\newcommand{\PU}{(\mathrm{m}/\mathrm{s}^{2})^{2}}
+\newcommand{\fig}[4][\columnwidth]{\begin{figure}[!t]\centering\includegraphics[width=#1]{figuras/#2.png}\caption{#3}\label{#4}\end{figure}}
+\renewcommand{\IEEEkeywordsname}{Palavras-chave}
+
+\begin{document}
+
+\title{Classificação da condição das hélices de drones a partir da vibração no tempo e na frequência\\[0.2em]
+\large Relatório técnico final --- CIN0020 (Sinais e Sistemas)}
+\author{\IEEEauthorblockN{Ana Maria Cunha \quad Arthur Britto \quad Mateus Ferreira Borges}
+\IEEEauthorblockA{CIN0020 --- Sinais e Sistemas, 2026.2 --- Centro de Informática, UFPE}}
+\maketitle
+
+\begin{abstract}
+Uma hélice danificada vibra mais? Nos ensaios em solo do DronePropB, a resposta depende do grupo de falha. Em F1, a intensidade da vibração tende a aumentar. Em F2 e F3, a intensidade medida pelo RMS pode ser semelhante à de uma hélice saudável, mas uma fração maior da potência se concentra entre 335 e 600~Hz. Para avaliar se essas diferenças permitem reconhecer danos, classificamos 720 janelas de 1~s do piezo em 12 registros SP3/C1. Com a mesma regressão logística e registros inteiros reservados para teste, o conjunto espectral acertou 76,8\% das janelas, contra 63,5\% do temporal. Combinar os domínios elevou a proporção de janelas danificadas detectadas de 83,3\% para 85,0\%, com 16 falsos alarmes adicionais. A frequência do pico em 100--160~Hz também acompanhou a tensão da bateria, o que limita a interpretação das diferenças entre condições.
+\end{abstract}
+\begin{IEEEkeywords}
+vibração de drones, transformada de Fourier, amostragem, extração de características, classificação supervisionada.
+\end{IEEEkeywords}
+
+\section{Do problema aos sinais selecionados}
+Se uma hélice danificada vibrasse sempre com mais força, bastaria medir a intensidade da vibração para reconhecer o dano. Investigamos essa possibilidade nos ensaios do DronePropB. Primeiro examinamos como a aceleração varia no tempo. Depois verificamos se duas vibrações de intensidade parecida podem concentrar sua potência em frequências diferentes. Por fim, treinamos modelos para descobrir quais dessas informações ajudam a reconhecer a condição da hélice em um ensaio novo. O \href{https://colab.research.google.com/drive/19k5U8im8AldJz0YFFQ5s3QoHEoWhDYdk}{\textbf{notebook do grupo}} reúne o código, as tabelas e as figuras.
+
+\subsection{Dataset, recorte experimental e janelamento}
+O DronePropB reúne ensaios em solo com hélices saudáveis e danificadas~\cite{dataset}. Todos os 111 arquivos trazem o piezo de um eixo a 10~kHz. Em 108 há também sinais da IMU de três eixos a 1~kHz e tensão da bateria. Adotamos $\U$ conforme a orientação da disciplina. A documentação não especifica a unidade nem a direção do piezo. Os nomes identificam as hélices saudáveis (F0/SV0, repetições R1--R3) e as danificadas (grupos F1--F3 e severidades SV1--SV3). Para comparar condições na mesma velocidade nominal e com o mesmo código C, fixamos SP3/C1. A rotação dos motores e o significado de C são desconhecidos.
+
+Esse recorte reúne três registros saudáveis e nove danificados, um por combinação de grupo e severidade (Tabela~\ref{tab:registros}). Restringir a análise a C1 evita os nove pares saudáveis idênticos entre C1 e C2, verificados por hash. Escolhemos o piezo pela duração comum de 60~s e pela cobertura até 5~kHz. Os 12 sinais tinham valores finitos e amostras espaçadas regularmente em 0,1~ms. Mantivemos o sinal bruto e dividimos cada registro em 60 janelas de 1~s (10 mil amostras), sem sobreposição nem sobras. Assim obtivemos 180 janelas saudáveis e 540 danificadas, identificadas por registro, condição, grupo, severidade e posição no registro.
+
+\begin{table}[!t]
+\caption{Registros escolhidos em SP3/C1 (sem \texttt{.mat}). O piezo mede 600 mil amostras em 60~s a 10~kHz. Na IMU, cada mil amostras por eixo correspondem a um segundo de registro. A última coluna indica em qual rodada cada registro foi usado para teste.}
+\label{tab:registros}\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrc@{}}\toprule
+Registro & Condição & Amostras/eixo (IMU) & Rodada\\\midrule
+\texttt{F0\_SV0\_SP3\_C1\_R1} & Saudável & 81\,709 & 1\\
+\texttt{F0\_SV0\_SP3\_C1\_R2} & Saudável & 84\,400 & 2\\
+\texttt{F0\_SV0\_SP3\_C1\_R3} & Saudável & 81\,933 & 3\\
+\texttt{F1\_SV1\_SP3\_C1} & Danificada & 81\,639 & 1\\
+\texttt{F1\_SV2\_SP3\_C1} & Danificada & 80\,828 & 2\\
+\texttt{F1\_SV3\_SP3\_C1} & Danificada & 80\,784 & 3\\
+\texttt{F2\_SV1\_SP3\_C1} & Danificada & 80\,613 & 2\\
+\texttt{F2\_SV2\_SP3\_C1} & Danificada & 81\,196 & 3\\
+\texttt{F2\_SV3\_SP3\_C1} & Danificada & 80\,706 & 1\\
+\texttt{F3\_SV1\_SP3\_C1} & Danificada & 82\,245 & 3\\
+\texttt{F3\_SV2\_SP3\_C1} & Danificada & 82\,001 & 1\\
+\texttt{F3\_SV3\_SP3\_C1} & Danificada & 81\,033 & 2\\\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Análise no domínio do tempo}
+Começamos por dois registros feitos à mesma velocidade e com o mesmo código C. A Fig.~\ref{fig:tempo} compara o piezo de uma hélice saudável (\texttt{F0/SV0/R1}) com o de uma danificada (\texttt{F1/SV3}) na mesma escala. A vibração é mais intensa nesse registro danificado, tanto nos 60~s quanto nos primeiros 50~ms. Para verificar se essa diferença se repete nos demais registros, calculamos sete medidas por janela (Tabela~\ref{tab:tempo}). A média indica o nível em torno do qual o sinal oscila, e o desvio padrão populacional mede o quanto as amostras se afastam desse nível. A potência média é a média dos quadrados das amostras. Sua raiz quadrada, o RMS, expressa a intensidade na mesma unidade da aceleração. O pico absoluto é o maior valor em módulo, e a amplitude pico a pico é a diferença entre o máximo e o mínimo. Dividir o pico absoluto pelo RMS dá o fator de crista, que indica quanto o maior pico se destaca da vibração típica.
+
+\fig[0.95\columnwidth]{01_notebook_tempo}{Piezo bruto saudável (\texttt{F0/SV0/R1}) e danificado (\texttt{F1/SV3}) em SP3/C1: registro de 60~s (acima) e primeiros 50~ms (abaixo), em $\U$.}{fig:tempo}
+
+\begin{table}[!t]
+\caption{Características temporais nas 720 janelas (média $\pm$ desvio padrão por condição; aceleração em $\U$, potência em $\PU$ e fator de crista adimensional).}
+\label{tab:tempo}\centering\footnotesize\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrr@{}}\toprule
+Característica & Saudável ($180$ jan.) & Danificada ($540$ jan.)\\\midrule
+Média & $-0{,}00144\pm0{,}00125$ & $-0{,}00170\pm0{,}00164$\\
+RMS & $0{,}2729\pm0{,}0495$ & $0{,}3046\pm0{,}1186$\\
+Potência média & $0{,}07691\pm0{,}02640$ & $0{,}10682\pm0{,}07998$\\
+Desvio padrão & $0{,}2729\pm0{,}0495$ & $0{,}3046\pm0{,}1186$\\
+Pico absoluto & $1{,}008\pm0{,}204$ & $1{,}107\pm0{,}356$\\
+Amplitude pico a pico & $1{,}886\pm0{,}380$ & $2{,}109\pm0{,}685$\\
+Fator de crista & $3{,}708\pm0{,}443$ & $3{,}755\pm0{,}509$\\\bottomrule
+\end{tabular}
+\end{table}
+
+\fig[0.97\columnwidth]{02_notebook_tempo_box}{Boxplots das características temporais nas 720 janelas (unidades em $\U$, exceto potência média em $\PU$ e fator de crista adimensional; nenhuma janela foi excluída).}{fig:tempo-box}
+
+O exemplo da Fig.~\ref{fig:tempo} se repete sobretudo em F1. O RMS mediano é de 0,46~$\U$ nesse grupo, contra 0,28 nas saudáveis, 0,25 em F2 e 0,20 em F3. Reunir as danificadas esconde essa diferença: o RMS médio sobe 12\%, com grande sobreposição entre condições, e o fator de crista pouco muda (Tabela~\ref{tab:tempo} e Fig.~\ref{fig:tempo-box}). No piezo, a média próxima de zero faz RMS e desvio padrão quase coincidirem. A potência média é o RMS ao quadrado. Na IMU, uma janela do eixo $z$ ilustra o efeito de uma média alta: com média de 9,69 e desvio padrão de 7,35~$\U$, o RMS chega a 12,17~$\U$ porque inclui tanto o nível médio quanto a oscilação.
+
+\section{Análise espectral, resolução e amostragem}
+\subsection{Cálculo do espectro e características nas bandas}
+Em F2 e F3, uma vibração de intensidade semelhante à saudável ainda pode ter outra composição. Para examiná-la, subtraímos a média de cada janela de 1~s e calculamos a transformada de Fourier pela FFT. Na análise de amplitude, aplicamos antes uma janela de Hann, que reduz o espalhamento de um pico pelas frequências vizinhas. O espectro vai de 0 a 5~kHz, em passos de 1~Hz. Dividimos as magnitudes pela soma dos pesos da janela de Hann para compensar a atenuação. Como mostramos apenas a metade do espectro que vai de zero até a frequência de Nyquist, dobramos as magnitudes internas, que têm um par na metade omitida. Conferimos a escala com duas senoides de amplitudes conhecidas, 3 e 1, em 120 e 350~Hz.
+
+Para medir potência, repetimos a FFT após subtrair a média, desta vez sem a janela de Hann. Dividimos cada magnitude pelo número de amostras, elevamos o resultado ao quadrado e dobramos as contribuições internas. Pela relação de Parseval, somar essas parcelas recupera a variância medida no tempo. Assim podemos dizer quanto da vibração está em cada faixa de frequência.
+
+A partir de 5~Hz, identificamos o pico mais alto. Sua posição dá a frequência dominante, e sua altura dá a magnitude dominante. O \textbf{centroide espectral} indica onde fica o centro da distribuição: é uma média das frequências em que cada uma recebe peso proporcional ao quadrado de sua magnitude. Com os mesmos pesos calculamos a \textbf{entropia espectral}, numa escala de zero a um. Ela se aproxima de zero quando a vibração se concentra em uma frequência e de um quando se distribui por igual. Para medir a potência por banda, somamos as parcelas em quatro faixas: B1 (5--200~Hz), B2 (200--335~Hz), B3 (335--600~Hz) e B4 (600--5.000~Hz). As três primeiras separam as regiões dos picos próximos de 130, 270 e 400~Hz. Cada banda inclui o limite inferior e exclui o superior, nas duas condições.
+
+\fig[0.95\columnwidth]{03_notebook_espectros}{Espectros médios de magnitude por condição nas 720 janelas. Eixo horizontal em frequência (0 a $1\,100$~Hz) e magnitudes em $\U$ nos dois painéis (escala linear acima e logarítmica abaixo).}{fig:espectros}
+
+\begin{table}[!t]
+\caption{Características espectrais por janela (média $\pm$ desvio). Potências em $\PU$, magnitude em $\U$, frequências em Hz e entropia adimensional.}
+\label{tab:freq}\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrr@{}}\toprule
+Característica & Saudável & Danificada\\\midrule
+Frequência dominante & $243{,}64\pm130{,}40$ & $252{,}40\pm126{,}28$\\
+Magnitude do pico & $0{,}2228\pm0{,}0626$ & $0{,}2478\pm0{,}1289$\\
+Potência total AC & $0{,}07690\pm0{,}02640$ & $0{,}10681\pm0{,}07998$\\
+Centroide espectral & $357{,}66\pm51{,}91$ & $367{,}99\pm62{,}28$\\
+Entropia espectral & $0{,}4346\pm0{,}0662$ & $0{,}4385\pm0{,}0542$\\
+Potência na banda B1 & $0{,}03476\pm0{,}02073$ & $0{,}04694\pm0{,}05174$\\
+Potência na banda B2 & $0{,}01037\pm0{,}00639$ & $0{,}00781\pm0{,}00459$\\
+Potência na banda B3 & $0{,}02809\pm0{,}01264$ & $0{,}04771\pm0{,}03098$\\
+Potência na banda B4 & $0{,}00367\pm0{,}00108$ & $0{,}00433\pm0{,}00266$\\\bottomrule
+\end{tabular}
+\end{table}
+
+\fig[0.74\columnwidth]{final_bandas}{Potência média por janela nas bandas B1--B4 ($\PU$), mostrando queda em B2 e aumento em B1 e B3 nas janelas danificadas.}{fig:bandas}
+
+Na Fig.~\ref{fig:espectros}, o espectro médio saudável tem picos em 133, 266 e 400~Hz. Nas danificadas, destacam-se 128~Hz e a região de 375 a 382~Hz. A posição dos picos varia entre registros, o que reduz sua altura no espectro médio. A mudança de 133 para 128~Hz acompanha a menor tensão da bateria nesses registros (Seção~\ref{sec:comp}). Sem medir a rotação, não podemos atribuí-la a uma causa mecânica específica. A distribuição entre bandas revela uma diferença difícil de ver no sinal temporal. Nas danificadas, a fração média da potência em B3 sobe de 38,0\% para 50,7\%, enquanto a de B2 cai de 13,8\% para 8,5\% (Tabela~\ref{tab:freq} e Fig.~\ref{fig:bandas}, que mostram as potências absolutas).
+
+\subsection{Duração analisada e efeito da amostragem (aliasing)}
+Por que usar janelas de 1~s? O espaçamento entre frequências da FFT é $\Delta f=f_s/N$, a taxa de amostragem dividida pelo número de amostras da janela. No início de \texttt{F0\_SV0\_SP3\_C1\_R1}, uma janela de 0,1~s dá um ponto a cada 10~Hz. Nessa escala, o pico fica entre 130 e 140~Hz. Com 2~s, o espaçamento cai para 0,5~Hz e conseguimos distinguir o pico de 134~Hz de outro próximo de 136~Hz (Fig.~\ref{fig:resolucao}). A janela de 1~s dá passos de 1~Hz e ainda permite acompanhar mudanças ao longo do registro.
+
+\begin{figure}[!t]\centering
+\includegraphics[width=0.90\columnwidth]{figuras/05_notebook_resolucao_zoom.png}
+\caption{Ampliação do pico no mesmo registro com janelas de 0,1 e 2 s.}
+\label{fig:resolucao}
+\end{figure}
+
+Ao reduzir de 10~kHz para 200~Hz a taxa das amostras dos primeiros 2~s desse registro, a frequência de Nyquist, igual à metade da taxa de amostragem, cai para 100~Hz (Fig.~\ref{fig:aliasing}). Se conservarmos diretamente uma amostra a cada 50, o pico de 134~Hz aparece em 66~Hz. Com filtragem passa-baixas antes da redução (\texttt{resample\_poly}), esse pico aparente é atenuado. A nova taxa permite analisar a faixa abaixo de 100~Hz, mas já não representa a componente original de 134~Hz.
+
+\fig[0.94\columnwidth]{06_notebook_aliasing}{Efeito da amostragem em 2~s de \texttt{F0/SV0/R1}: original a 10~kHz e reduzido a 200~Hz (Nyquist em 100~Hz) sem filtro (alias em 66~Hz) e com filtro antialiasing.}{fig:aliasing}
+
+\section{Comparação entre os domínios}\label{sec:comp}
+A potência em B3 foi maior, em média, nas janelas danificadas. Será que essa diferença persiste quando comparamos janelas de intensidade semelhante? E até onde podemos atribuir ao dano a mudança na posição dos picos? A Fig.~\ref{fig:comp} reúne as duas comparações. Para medir as diferenças entre médias, usamos também o $d$ de Cohen, que expressa a diferença em unidades de desvio padrão e é positivo quando a média é maior nas danificadas.
+\textbf{1) Mesma intensidade, espectros diferentes.} Ao tomar uma janela saudável e uma danificada, a chance de a danificada ter RMS maior é de aproximadamente 51\% (AUC de 0,51). O resultado fica perto do acaso porque o RMS tende a subir em F1 e a se manter ou cair em F2 e F3. Mesmo entre janelas com RMS de 0,24 a 0,31~$\U$, a distribuição da potência muda: em média, B3 concentra 36\% da potência nas saudáveis, 17\% em F1 e 74\% em F2 (Fig.~\ref{fig:comp}(a)).
+
+\textbf{2) Posição dos picos e tensão da bateria.} Nos 12 registros de SP3/C1, a frequência do pico entre 100 e 160~Hz acompanhou de perto a tensão média da bateria (correlação de 0,992). As saudáveis foram medidas entre 15,4 e 15,5~V e as danificadas entre 14,3 e 15,3~V. Incluindo os nove registros danificados de SP3/C2, a correlação chegou a 0,995, com cerca de 7~Hz a mais por volt (Fig.~\ref{fig:comp}(b)). O mesmo grupo e severidade ilustram essa relação: em F1/SV1, o pico passou de 130,1~Hz a 14,97~V em C1 para 135,1~Hz a 15,65~V em C2. A diferença de tensão entre as condições impede isolar o efeito do defeito na posição do pico em C1.
+
+\fig[0.86\columnwidth]{09_notebook_comparacao}{(a) Fração da potência na banda B3 contra RMS por janela. (b) Frequência do pico em 100--160~Hz contra tensão média da bateria por registro (incluindo SP3/C2 apenas nesta verificação).}{fig:comp}
+
+\textbf{Redundância e escolha para classificação:} desvio padrão, potência média, potência espectral total, picos no tempo, magnitude dominante e potências absolutas nas bandas têm correlação alta com o RMS ($r$ de $0{,}76$ a $0{,}99$), enquanto a fração da potência na banda B1 varia quase ao contrário da fração em B3 ($r = -0{,}97$) e do centroide espectral ($r = -0{,}94$). Na análise exploratória da primeira etapa, isso levou à sugestão de cinco características pouco redundantes (RMS, fator de crista, frações da potência em B2 e B3 e entropia espectral). Voltamos a essa proposta depois de testar os conjuntos completos de cada domínio (Seção~\ref{sec:ml}).
+
+\section{Investigação adicional: direção na IMU}
+Até aqui medimos a vibração em uma única direção, a do piezo. Como essa direção é desconhecida, recorremos aos três eixos da IMU nos mesmos 12 registros. A pergunta é quanto muda a vibração observada quando muda o eixo de medição. Aplicamos um filtro passa-altas Butterworth de quarta ordem a 5~Hz nos dois sentidos, para atenuar a componente gravitacional e as variações lentas. Em cada eixo dividimos o sinal em janelas de 1~s (1.000 amostras) e mantivemos as com RMS acima de 30\% da mediana do registro naquele eixo. Restaram 2.818 de 2.919 janelas, sendo 237 saudáveis por eixo e 701 a 703 danificadas por eixo. Em dois registros de F1 há um intervalo isolado de 2~ms. Neles, a FFT usa a taxa nominal de 1~kHz como aproximação.
+
+\begin{table}[!t]
+\caption{IMU após filtragem e seleção de atividade: médias por condição (S: saudável; D: danificada; RMS em $\U$, centroide em Hz) e $d$ de Cohen por eixo.}
+\label{tab:imu}\centering\scriptsize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}\toprule
+Eixo & RMS S & RMS D & Centr. S & Centr. D & $d$ (RMS) & $d$ (B3)\\\midrule
+$x$ & $2{,}267$ & $2{,}536$ & $280{,}6$ & $289{,}1$ & $+0{,}58$ & $+1{,}48$\\
+$y$ & $1{,}964$ & $2{,}666$ & $272{,}9$ & $241{,}8$ & $+1{,}21$ & $+0{,}97$\\
+$z$ & $5{,}502$ & $7{,}295$ & $319{,}8$ & $346{,}1$ & $+1{,}42$ & $+1{,}44$\\\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{08_notebook_imu_espectros}{Espectros médios da IMU por eixo e condição, após o filtro passa-altas. Em $z$, a região de 390--400~Hz se destaca em relação aos outros eixos.}{fig:imu}
+Mesmo após a filtragem, o RMS saudável em $z$ é de 2,4 a 2,8 vezes o de $x$ e $y$ (Tabela~\ref{tab:imu}). A Fig.~\ref{fig:imu} mostra que a direção também muda o espectro. Entre saudáveis e danificadas, o RMS cresce 12\% em $x$, 36\% em $y$ e 33\% em $z$. O centroide cai em $y$ e sobe em $z$. A potência em B3 aumenta nos três eixos, considerando aqui apenas a faixa de 335 a 500~Hz que a IMU alcança. A documentação não informa se há filtragem antialiasing na placa, portanto não podemos descartar rebatimento de componentes acima do limite de Nyquist.
+\section{Classificação de hélices saudáveis e danificadas}\label{sec:ml}
+Nos ensaios do piezo, o aumento da intensidade chamou a atenção em F1. Em F2 e F3, a distribuição da potência entre as bandas ajudou a distinguir janelas com RMS parecido. Chegamos a essas observações conhecendo a condição das hélices. Conseguiríamos reconhecer o dano em um ensaio novo, olhando apenas a vibração?
+
+Para responder, treinamos três modelos com exemplos de hélices saudáveis e danificadas. Todos receberam as mesmas janelas de 1~s do piezo. O que mudou foi a informação disponível sobre cada janela: o modelo A recebeu as medidas no tempo, o B as medidas em frequência e o C reuniu as duas. Assim pudemos testar se o espectro acrescenta informação e se combinar os domínios melhora a classificação.
+
+\subsection{O que cada modelo aprende e como o testamos?}
+A Tabela~\ref{tab:janelas} mostra exemplos da tabela de treino e avaliação. Cada linha contém as medidas de uma janela e a condição que o modelo deve aprender a prever. Adotamos \textbf{danificada} como classe positiva. O registro, o índice da janela, o grupo de falha e a severidade identificam os exemplos e permitem examinar os erros. Os modelos recebem apenas as seguintes medidas:
+\begin{itemize}
+\item \textbf{Modelo A (Temporal --- 7 características):} média, RMS, potência média, desvio padrão, pico absoluto, amplitude pico a pico e fator de crista.
+\item \textbf{Modelo B (Espectral --- 8 características):} frequência dominante, magnitude do pico dominante, centroide espectral, entropia espectral e potências nas bandas B1, B2, B3 e B4.
+\item \textbf{Modelo C (Combinado --- 15 características):} as sete características de A e as oito de B, usadas em conjunto.
+\end{itemize}
+
+\begin{table}[!ht]
+\caption{Três das 720 linhas da tabela de características. Mostramos uma medida de cada domínio. Os IDs omitem SP3/C1, comum a todos os registros.}\label{tab:janelas}
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcrr@{}}\toprule
+Registro & Condição & Janela & RMS ($\U$) & B3 ($\PU$)\\\midrule
+F0/SV0/R1 & Saudável & 0 & 0,2883 & 0,0251\\
+F0/SV0/R1 & Saudável & 1 & 0,2565 & 0,0144\\
+F1/SV1 & Danificada & 0 & 0,2369 & 0,0094\\\bottomrule
+\end{tabular}\end{table}
+
+\begin{figure*}[!t]\centering
+\includegraphics[width=0.86\textwidth]{figuras/final_matrizes.png}
+\caption{Matrizes de confusão fora do treino nas 720 janelas (três rodadas reunidas; linhas: condição real, colunas: condição prevista) para os Modelos A (temporal), B (espectral) e C (combinado), adotando \emph{danificada} como classe positiva.}
+\label{fig:matrizes}
+\end{figure*}
+
+\begin{table*}[!t]
+\caption{Desempenho fora do treino nas 720 janelas de SP3/C1 (classe positiva: danificada), janelas corretas por condição/grupo de falha (de 180 janelas cada) e acurácia individual nas três rodadas de validação agrupadas por registro.}
+\label{tab:ml}\centering\footnotesize\setlength{\tabcolsep}{4.8pt}
+\begin{tabular}{@{}l rrrr rrrr c@{}}\toprule
+ & \multicolumn{4}{c}{Métricas globais (720 janelas)} & \multicolumn{4}{c}{Janelas corretas por grupo (/180)} & Acurácia por rodada\\\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(l){10-10}
+Modelo / Conjunto de características & Acurácia & Precisão & Recall & F1-score & F0 (Saud.) & F1 & F2 & F3 & Rod. 1 / Rod. 2 / Rod. 3\\\midrule
+Modelo A --- Temporal (7 características) & $0{,}635$ & $0{,}806$ & $0{,}676$ & $0{,}735$ & $92$ & $\mathbf{121}$ & $83$ & $161$ & $0{,}517$ / $0{,}646$ / $0{,}742$\\
+Modelo B --- Espectral (8 características) & $\mathbf{0{,}768}$ & $\mathbf{0{,}854}$ & $0{,}833$ & $\mathbf{0{,}843}$ & $\mathbf{103}$ & $94$ & $\mathbf{176}$ & $\mathbf{180}$ & $0{,}729$ / $0{,}758$ / $0{,}817$\\
+Modelo C --- Combinado (15 características) & $0{,}758$ & $0{,}832$ & $\mathbf{0{,}850}$ & $0{,}841$ & $87$ & $103$ & $\mathbf{176}$ & $\mathbf{180}$ & $0{,}717$ / $0{,}729$ / $0{,}829$\\\midrule
+Referência trivial (sempre \emph{danificada}) & $0{,}750$ & $0{,}750$ & $1{,}000$ & $0{,}857$ & $0$ & $180$ & $180$ & $180$ & $0{,}750$ / $0{,}750$ / $0{,}750$\\\bottomrule
+\end{tabular}
+\end{table*}
+\fig{final_erros_registro}{Erros de classificação nas 60 janelas de cada registro de teste. Uma barra longa em F0 indica alarmes falsos. Nos demais registros, indica janelas danificadas classificadas como saudáveis.}{fig:erros}
+
+O teste precisa reproduzir a chegada de um novo ensaio. Se separássemos janelas ao acaso, o modelo poderia reconhecer particularidades de um registro já visto. Por isso, em cada uma de três rodadas, treinamos os modelos em oito registros (480 janelas) e reservamos outros quatro (240 janelas) para teste. Cada teste inclui uma repetição saudável e um registro de cada grupo F1, F2 e F3, cobrindo as três severidades (Tabela~\ref{tab:registros}). Cada janela é testada uma vez, na mesma rodada para A, B e C.
+
+Com apenas oito registros por treino, escolhemos a \textbf{regressão logística} para os três modelos. Ela aprende um peso para cada característica e usa a combinação desses pesos com os valores medidos para estimar a probabilidade de dano. A partir de 50\%, prevê hélice danificada. Ajustamos a padronização (\texttt{StandardScaler}) e os pesos da regressão apenas no treino de cada rodada. Usamos regularização L2 ($C=1$) para limitar pesos excessivos, otimizador \texttt{lbfgs} e até 1.000 iterações. Como havia três janelas danificadas para cada saudável, demos o mesmo peso total às duas classes no treino.
+
+\subsection{Qual domínio distingue melhor as condições?}
+O modelo espectral (B) acertou 553 das 720 janelas e teve a maior acurácia entre os três modelos (76,8\%), além da maior precisão (85,4\%) e do maior F1-score (0,843). Para interpretar essa acurácia, vale lembrar que três quartos das janelas são danificadas. Prever dano em todas elas já daria 75,0\% de acurácia e F1-score de 0,857, mas geraria 180 falsos alarmes. B reconheceu 103 das 180 janelas saudáveis (Tabela~\ref{tab:ml} e Fig.~\ref{fig:matrizes}).
+
+\textbf{Onde a frequência ajudou.} Em F2 e F3, B acertou 356 de 360 janelas, contra 244 do modelo temporal (A). Nesses grupos, o RMS se sobrepõe ao das saudáveis, mas a fração da potência em B3 aumenta. Em F1, onde o aumento de intensidade é mais evidente, a vantagem se inverteu. A acertou 121 das 180 janelas, contra 94 de B. Ao reunir os quatro grupos, B superou A em acurácia em cada uma das três rodadas.
+
+\textbf{O que mudou ao combinar os domínios.} O modelo combinado (C) reconheceu 459 das 540 janelas danificadas, nove a mais que B. O saldo veio de F1. Os acertos em F2 e F3 permaneceram em 176 e 180. Nas saudáveis, os falsos alarmes subiram de 77 para 93. Com isso, C obteve o maior recall (85,0\%), mas só ultrapassou B em acurácia na terceira rodada (82,9\% contra 81,7\%).
+
+
+\begin{figure*}[!t]\centering
+\includegraphics[width=0.76\textwidth]{figuras/final_matrizes_reduzidas.png}
+\caption{Matrizes de confusão dos conjuntos reduzidos. A usa duas características temporais, B usa três espectrais e C reúne as cinco. Cada contagem corresponde a janelas de registros reservados para teste.}
+\label{fig:reduzido}
+\end{figure*}
+
+\subsection{Em quais registros os modelos erraram?}
+A Fig.~\ref{fig:erros} separa as 60 decisões de cada registro. Das 90 janelas danificadas que B classificou como saudáveis, 86 pertencem a F1 e quatro a F2. Em F1/SV3, todos os modelos acertaram as 60 janelas. Já em F1/SV1, A errou 59 e B errou 37. Mesmo dentro de um único grupo de falha, a vantagem de uma representação depende do registro avaliado.
+
+Em F1/SV2, C reduziu os erros de 49 para 37 em relação a B. Em F1/SV1, passou de 37 para 40. Entre as saudáveis, R2 concentrou o aumento de falsos alarmes (de 9 para 28), enquanto R3 passou de 44 para 41.
+
+\subsection{É possível usar menos características?}
+Várias medidas acompanham o RMS (Seção~\ref{sec:comp}). Isso motivou uma última pergunta: quanto desse desempenho se mantém se usarmos menos medidas? Na primeira etapa propusemos representar o tempo por RMS e fator de crista, e a frequência por entropia e frações da potência em B2 e B3. Repetimos o teste com essas cinco características, mantendo as rodadas, a padronização ajustada no treino e a regressão. A Tabela~\ref{tab:reduzido} e a Fig.~\ref{fig:reduzido} usam as mesmas 720 janelas da comparação principal.
+\begin{table}[!ht]\centering
+\caption{Análise exploratória com as características propostas na primeira etapa. Classe positiva: danificada.}\label{tab:reduzido}
+\begin{tabular}{lrrrr}\toprule
+Modelo & Acurácia & Precisão & Recall & F1-score\\\midrule
+A (2) & 0,522 & 0,762 & 0,528 & 0,624\\
+B (3) & 0,829 & 0,872 & 0,906 & 0,888\\
+C (5) & 0,744 & 0,816 & 0,852 & 0,833\\\bottomrule
+\end{tabular}\end{table}
+
+A redução elevou a acurácia de B de 76,8\% para 82,9\%. As frações de potência descrevem a distribuição entre bandas mesmo quando a intensidade total varia. Já A caiu de 63,5\% para 52,2\% e C de 75,8\% para 74,4\%. A escolha das cinco características levou em conta os rótulos dos 12 registros na primeira etapa. Os resultados dessa comparação são, portanto, exploratórios.
+
+\section{Conclusões}
+Uma hélice danificada nem sempre vibrou mais que uma saudável. Em F2 e F3, a diferença apareceu com mais clareza na distribuição da potência entre as bandas. Para classificar uma janela de 1~s de um novo registro SP3/C1, escolheríamos as \textbf{oito características espectrais do modelo B}. B reconheceu 103 das 180 janelas saudáveis. Sua vantagem em acurácia sobre o modelo temporal se repetiu nas três rodadas. Se a prioridade for deixar passar menos danos, o modelo C oferece outra escolha. Neste recorte, detectou nove janelas danificadas a mais, ao custo de 16 alarmes falsos adicionais.
+
+As 720 previsões vêm de 12 registros. A separação por registro garante que cada previsão de teste venha de um modelo treinado em outros ensaios. A tensão da bateria, porém, varia entre as condições e acompanha a posição dos picos. A rotação dos motores também é desconhecida.
+
+Nesse recorte, o modelo espectral acertou 76,8\% das janelas, contra 63,5\% do modelo temporal. O ganho se concentrou em F2 e F3. Nesses grupos, janelas com valores semelhantes de RMS, uma medida de intensidade calculada no domínio do tempo, apresentaram distribuições de potência diferentes entre as bandas. A análise espectral revelou em quais frequências a vibração se concentrava e, com isso, ajudou a reconhecer danos que passavam despercebidos na classificação com medidas temporais.
+
+\begin{thebibliography}{1}
+\bibitem{dataset} DronePropB, \emph{Ground Testing Dataset for Commercial Drones with Defective Propellers}, Mendeley Data, v.~1. DOI: \href{https://doi.org/10.17632/xkvfjmm8zg.1}{10.17632/xkvfjmm8zg.1}.
+\end{thebibliography}
+
+\section*{Contribuições dos integrantes}
+
+\noindent\textbf{Ana Maria Cunha} organizou o notebook no Colab, selecionou os registros e preparou as janelas. Desenvolveu as análises no tempo e na frequência e realizou a investigação adicional que compara os três eixos da IMU. (Implementou as seções 1, 2, 3 e 5 do colab)
+
+\smallskip
+\noindent\textbf{Arthur Brito} comparou as características temporais e espectrais (Implementou a seção 4 do colab) e redigiu a seção correspondente no relatório. Executou o notebook completo e conferiu os resultados com as tabelas e figuras do relatório, identificando divergências e realizando correções.
+
+\smallskip
+\noindent\textbf{Mateus Ferreira Borges} investigou o dataset e propôs modificações na abordagem de interpretação, revisou o notebook no colab e fez correções. Implementou o treinamento e teste dos modelos de classificação (Implementou a seção 6 do colab). Redigiu o relatório no Overleaf para a primeira e segunda entregas.
+
+\end{document}

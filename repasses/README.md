@@ -6,6 +6,8 @@ As versões oficiais do notebook e do relatório ficam no Google Colab e no Over
 |---|---|
 | [`secao4/`](secao4/) | Seção 4 do notebook e do relatório: comparação dos domínios, dois achados e conjunto de características para a classificação |
 | [`ajustes-outras-secoes/`](ajustes-outras-secoes/) | Correções pontuais nas seções 1, 2, 3 e 5 do notebook e no relatório: frases que o achado da bateria contradiz, números defasados e acabamento |
+| [`entrega-final/`](entrega-final/) | Seção 6, relatório consolidado, figuras e roteiro para o grupo |
+| [`secao6-classificacao/`](secao6-classificacao/) | Segundo repasse: versão atual da seção 6 para o Colab |
 
 ## Formato
 
@@ -16,4 +18,4 @@ Cada repasse é uma pasta `repasses/<assunto>/` com:
 - `relatorio_<assunto>.tex`: o trecho do relatório, usando apenas pacotes e macros já presentes no preâmbulo;
 - as figuras que o trecho usa, com o mesmo nome que terão na pasta `figuras/` do Overleaf.
 
-As mesmas células e o mesmo trecho também são aplicados às cópias locais (`analise_vibracao_drones.ipynb` e `relatorio/overleaf/`), para que o repositório mostre o resultado completo.
+As mesmas células e o mesmo trecho também são aplicados às cópias locais (`notebook_entrega_final.ipynb` e `relatorio/`), para que o repositório mostre o resultado completo.
